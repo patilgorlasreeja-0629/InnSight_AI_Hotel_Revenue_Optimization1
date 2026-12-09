@@ -120,4 +120,17 @@ def generate_30day_pricing_and_xai(history_df, bundle, config=None, future_event
             top_p, top_n = lc[lc > 0].sort_values(ascending=False).head(3), lc[lc < 0].sort_values(ascending=True).head(3)
             if tier == "High": d_why = f"HIGH demand ({base_occ:.1f}% base occ) above RF baseline ({bias:.1f} rooms) due to: {', '.join(f'{FEATURE_LABELS.get(k, k)}={row_d.get(k)} (+{v:.1f})' for k, v in top_p.items())}."
             elif tier == "Low": d_why = f"LOW demand ({base_occ:.1f}% base occ) below RF baseline ({bias:.1f} rooms) due to: {', '.join(f'{FEATURE_LABELS.get(k, k)}={row_d.get(k)} ({v:.1f})' for k, v in top_n.items())}."
-            else: d_why = f"MEDIUM demand ({base_occ:.1f}% base occ, {base_rooms}/{capacity} rooms) near RF baseline ({bias:.1f} rooms)."
+            else:
+                d_why = f"MEDIUM demand ({base_occ:.1f}% base occ, {base_rooms}/{capacity} rooms) near RF baseline ({bias:.1f} rooms)."
+        p_why = f"${cur_p:.2f} -> ${rec_p:.2f} ({pct_chg*100:+.1f}%): " + ("; ".join(rules) if rules else "Market parity") + "."
+        occ_buf.append(opt_occ)
+        prev_p = rec_p
+        rows.append({
+            "date": d_str, "day_of_week": dt.strftime("%a"), "season": s_name, "demand_tier": tier,
+            "predicted_demand": opt_rooms, "expected_occupancy": opt_occ, "current_price": cur_p,
+            "competitor_price": comp_p, "recommended_price": rec_p, "price_change_percentage": round(pct_chg * 100, 2),
+            "baseline_revenue": round(base_rooms * cur_p, 2), "estimated_room_revenue": opt_rev,
+            "estimated_revpar": round(opt_rev / capacity, 2), "demand_explanation": d_why,
+            "recommendation_reason": p_why, "local_contribs": l_dict
+        })
+    return pd.DataFrame(rows)
