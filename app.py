@@ -285,7 +285,7 @@ elif nav_page == "3. 30-Day Demand Forecast":
     fig_dem.update_layout(title="30-Day Room Demand Forecast", xaxis_title="Forecast Date", yaxis_title="Booked Rooms", hovermode="x unified", height=430)
     st.plotly_chart(fig_dem, use_container_width=True)
 
-    f_cols = list(("date", "day_of_week", "season", "holiday", "local_event", "demand_tier", "baseline_demand", "predicted_demand", "expected_occupancy"))
+    f_cols = list(("date", "day_of_week", "season", "demand_tier", "baseline_demand", "predicted_demand", "expected_occupancy"))
     st.dataframe(forecast_df.loc[:, f_cols], use_container_width=True)
 
 elif nav_page == "4. Dynamic Pricing Engine":
