@@ -4,7 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from pricing_engine import (
+from pricing_inr import (
     DEFAULT_CONFIG,
     FEATURE_LABELS,
     ensure_inr_scale,
