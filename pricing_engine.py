@@ -2,6 +2,8 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 DEFAULT_CONFIG = {
     "MIN_PRICE": 110.00,
@@ -10,6 +12,14 @@ DEFAULT_CONFIG = {
     "COMP_MAX_PREMIUM": 1.22,
     "BASE_ELASTICITY": -0.65,
 }
+
+FEATURE_COLS = [
+    "year", "month", "day", "day_of_week_num", "day_of_year",
+    "is_weekend", "month_sin", "month_cos", "season_encoded",
+    "room_price", "competitor_price", "price_spread", "price_index",
+    "holiday", "local_event",
+    "occ_lag_1", "occ_lag_7", "occ_lag_14", "occ_roll_7_mean", "occ_roll_14_mean",
+]
 
 FEATURE_LABELS = {
     "occ_lag_1": "Yesterday Occupancy (%)",
@@ -41,11 +51,60 @@ def get_season_info(month):
         return 1, "Shoulder"
     return 0, "Off-Peak"
 
+def _train_fallback_bundle(csv_path="hotel_bookings.csv"):
+    """Trains and caches the exact Random Forest bundle if pickle versions differ."""
+    df = load_booking_data(csv_path).copy()
+    df["year"] = df["date"].dt.year
+    df["month"] = df["date"].dt.month
+    df["day"] = df["date"].dt.day
+    df["day_of_week_num"] = df["date"].dt.dayofweek
+    df["day_of_year"] = df["date"].dt.dayofyear
+    df["is_weekend"] = df["day_of_week_num"].isin((4, 5)).astype(int)
+    df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12).round(4)
+    df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12).round(4)
+    df["season_encoded"] = df["month"].apply(lambda m: get_season_info(m)[0])
+    df["price_spread"] = (df["room_price"] - df["competitor_price"]).round(2)
+    df["price_index"] = (df["room_price"] / df["competitor_price"]).round(4)
+
+    df["occ_lag_1"] = df["occupancy_rate"].shift(1)
+    df["occ_lag_7"] = df["occupancy_rate"].shift(7)
+    df["occ_lag_14"] = df["occupancy_rate"].shift(14)
+    df["occ_roll_7_mean"] = df["occupancy_rate"].shift(1).rolling(7).mean().round(2)
+    df["occ_roll_14_mean"] = df["occupancy_rate"].shift(1).rolling(14).mean().round(2)
+
+    df_m = df.dropna(subset=("occ_lag_14", "occ_roll_14_mean")).reset_index(drop=True)
+    split = int(len(df_m) * 0.80)
+    train_df, test_df = df_m.iloc[:split], df_m.iloc[split:]
+
+    model = RandomForestRegressor(
+        n_estimators=200, max_depth=14, min_samples_split=5,
+        min_samples_leaf=2, max_features="sqrt", random_state=42, n_jobs=-1
+    )
+    model.fit(train_df[FEATURE_COLS], train_df["booked_rooms"])
+
+    cap = int(df["total_rooms"].max())
+    preds = np.clip(np.round(model.predict(test_df[FEATURE_COLS])), 0, cap)
+    mae = float(mean_absolute_error(test_df["booked_rooms"], preds))
+    rmse = float(np.sqrt(mean_squared_error(test_df["booked_rooms"], preds)))
+    r2 = float(r2_score(test_df["booked_rooms"], preds))
+
+    return {
+        "model": model,
+        "feature_cols": FEATURE_COLS,
+        "total_rooms": cap,
+        "metrics": {"MAE": round(mae, 3), "RMSE": round(rmse, 3), "R2": round(r2, 4)},
+    }
+
 def load_model_bundle(model_path="demand_model.pkl"):
     p = Path(model_path)
     if not p.exists():
         p = Path(__file__).resolve().parent / model_path
-    return joblib.load(p)
+    try:
+        if p.exists():
+            return joblib.load(p)
+    except Exception:
+        pass
+    return _train_fallback_bundle("hotel_bookings.csv")
 
 def load_booking_data(csv_path="hotel_bookings.csv"):
     p = Path(csv_path)
@@ -59,7 +118,7 @@ def compute_rf_instance_contributions(model, X_single_df, feature_names):
     X_arr = X_single_df.loc[:, feature_names].to_numpy(dtype=np.float32)
     n_trees = len(model.estimators_)
     total_bias = 0.0
-    total_contrib = np.zeros(len(feature_names), dtype=np.float32)
+    total_contrib = np.zeros(len(feature_names), dtype=float)
     for est in model.estimators_:
         tree = est.tree_
         ind = tree.decision_path(X_arr)
@@ -86,7 +145,7 @@ def generate_30day_pricing_and_xai(history_df, bundle, config=None, future_event
     rec30 = hist.tail(30)
     base_p, base_cp = float(rec30["room_price"].median()), float(rec30["competitor_price"].median())
     prev_p = float(hist["room_price"].iloc[-1])
-    rows = list()
+    rows = []
 
     for step in range(1, 31):
         dt = last_date + pd.Timedelta(days=step)
@@ -109,12 +168,12 @@ def generate_30day_pricing_and_xai(history_df, bundle, config=None, future_event
             "occ_roll_7_mean": round(float(np.mean(occ_buf[-7:])), 2),
             "occ_roll_14_mean": round(float(np.mean(occ_buf[-14:])), 2),
         }
-        X_step = pd.DataFrame((row_d,)).loc[:, feat_cols]
+        X_step = pd.DataFrame([row_d]).loc[:, feat_cols]
         base_rooms = int(np.clip(np.round(model.predict(X_step).item(0)), 0, capacity))
         base_occ = round((base_rooms / capacity) * 100.0, 2)
         tier = "High" if base_occ >= 82.0 else ("Medium" if base_occ >= 55.0 else "Low")
 
-        adj, rules = 1.0, list()
+        adj, rules = 1.0, []
         if base_occ >= 88.0:
             adj += 0.14; rules.append(f"+14% compression ({base_occ:.1f}% occ)")
         elif base_occ >= 75.0:
@@ -156,26 +215,3 @@ def generate_30day_pricing_and_xai(history_df, bundle, config=None, future_event
         if include_xai:
             bias, lc = compute_rf_instance_contributions(model, X_step, feat_cols)
             l_dict = lc.to_dict()
-            top_p = lc[lc > 0].sort_values(ascending=False).head(3)
-            top_n = lc[lc < 0].sort_values(ascending=True).head(3)
-            if tier == "High":
-                drv = ", ".join(f"{FEATURE_LABELS.get(k, k)}={row_d.get(k)} (+{v:.1f})" for k, v in top_p.items())
-                d_why = f"HIGH demand ({base_occ:.1f}% base occ) above RF baseline ({bias:.1f} rooms) due to: {drv}."
-            elif tier == "Low":
-                drv = ", ".join(f"{FEATURE_LABELS.get(k, k)}={row_d.get(k)} ({v:.1f})" for k, v in top_n.items())
-                d_why = f"LOW demand ({base_occ:.1f}% base occ) below RF baseline ({bias:.1f} rooms) due to: {drv}."
-            else:
-                d_why = f"MEDIUM demand ({base_occ:.1f}% base occ, {base_rooms}/{capacity} rooms) near RF baseline ({bias:.1f} rooms)."
-
-        p_why = f"${cur_p:.2f} -> ${rec_p:.2f} ({pct_chg*100:+.1f}%): " + ("; ".join(rules) if rules else "Market parity") + "."
-        occ_buf.append(opt_occ)
-        prev_p = rec_p
-        rows.append({
-            "date": d_str, "day_of_week": dt.strftime("%a"), "season": s_name, "demand_tier": tier,
-            "predicted_demand": opt_rooms, "expected_occupancy": opt_occ, "current_price": cur_p,
-            "competitor_price": comp_p, "recommended_price": rec_p, "price_change_percentage": round(pct_chg * 100, 2),
-            "baseline_revenue": round(base_rooms * cur_p, 2), "estimated_room_revenue": opt_rev,
-            "estimated_revpar": round(opt_rev / capacity, 2), "demand_explanation": d_why,
-            "recommendation_reason": p_why, "local_contribs": l_dict
-        })
-    return pd.DataFrame(rows)
