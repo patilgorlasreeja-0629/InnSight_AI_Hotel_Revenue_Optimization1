@@ -52,7 +52,6 @@ def get_season_info(month):
     return 0, "Off-Peak"
 
 def _train_fallback_bundle(csv_path="hotel_bookings.csv"):
-    """Trains and caches the exact Random Forest bundle if pickle versions differ."""
     df = load_booking_data(csv_path).copy()
     df["year"] = df["date"].dt.year
     df["month"] = df["date"].dt.month
@@ -215,3 +214,4 @@ def generate_30day_pricing_and_xai(history_df, bundle, config=None, future_event
         if include_xai:
             bias, lc = compute_rf_instance_contributions(model, X_step, feat_cols)
             l_dict = lc.to_dict()
+            top_p = lc[lc > 0].sort_values(ascending=False).head(3)
