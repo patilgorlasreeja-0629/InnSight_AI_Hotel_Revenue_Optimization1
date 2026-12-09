@@ -218,15 +218,7 @@ if nav_page == "1. Executive Dashboard":
     trailing_30_act = active_df.tail(30)
     act_revpar_30 = trailing_30_act["room_revenue"].sum() / (len(trailing_30_act) * latest_actual["total_rooms"])
 
-    st.markdown(f"**Latest Actual Property Snapshot ({latest_actual['date'].strftime('%Y-%m-%d')} — {latest_actual['day_of_week']})**")
-       c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
-    c1.metric("Total Rooms", f"{int(latest_actual['total_rooms'])}")
-    c2.metric("Occupied Rooms", f"{int(latest_actual['booked_rooms'])}")
-    c3.metric("Available Rooms", f"{int(latest_actual['available_rooms'])}")
-    c4.metric("Occupancy Rate", f"{latest_actual['occupancy_rate']:.1f}%")
-    c5.metric("Daily Revenue", f"₹{latest_actual['room_revenue']:,.0f}")
-    c6.metric("Actual ADR", f"₹{latest_actual['room_price']:,.2f}")
-    c7.metric("Actual RevPAR", f"₹{(latest_actual['room_revenue'] / latest_actual['total_rooms']):,.2f}")
+    st.markdown(f"**Latest Actual Property Snapshot ({latest_actual['date'].strftime('%Y-%m-%d')} — {latest_actual['day_of_week']})**"
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Total Rooms", f"{int(latest_actual['total_rooms'])}")
     c2.metric("Occupied Rooms", f"{int(latest_actual['booked_rooms'])}")
