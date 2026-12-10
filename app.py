@@ -107,7 +107,7 @@ if "active_df" not in st.session_state:
     st.session_state["data_source_label"] = "Default Dataset (hotel_bookings.csv)"
     st.session_state["validation_logs"] = list(("Loaded baseline dataset in Indian Rupees (₹).",))
 
-st.title("🏨 InnSight AI — Intelligent Hotel Revenue Optimization System (₹ INR)")
+st.title("🏨 InnSight AI — Intelligent Hotel Revenue Optimization System ")
 with st.expander("📂 Step 1: Upload Hotel Bookings CSV / Excel File (Optional — Defaults to Pre-Loaded INR Dataset)", expanded=True):
     u_col1, u_col2 = st.columns((3, 1))
     with u_col1:
@@ -185,7 +185,7 @@ forecast_df["baseline_demand"] = np.clip(
 forecast_df["baseline_occupancy"] = ((forecast_df["baseline_demand"] / int(cfg_state.get("total_rooms"))) * 100.0).round(2)
 
 with st.sidebar:
-    st.markdown("## 🏨 InnSight AI (₹ INR)")
+    st.markdown("## 🏨 InnSight AI")
     st.caption("Intelligent Hotel Revenue Optimization")
     st.markdown("---")
     nav_page = st.radio(
