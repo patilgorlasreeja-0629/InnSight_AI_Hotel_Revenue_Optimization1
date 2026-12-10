@@ -232,7 +232,7 @@ def generate_30day_pricing_and_xai(history_df, bundle, config=None, future_event
         p_why = f"₹{cur_p:,.2f} -> ₹{rec_p:,.2f} ({pct_chg*100:+.1f}%): " + ("; ".join(rules) if rules else "Market parity") + "."
         occ_buf.append(opt_occ)
         prev_p = rec_p
-                rows.append({
+            rows.append({
             "date": d_str, "day_of_week": dt.strftime("%a"), "season": s_name,
             "holiday": is_hol, "local_event": is_evt, "demand_tier": tier,
             "predicted_demand": opt_rooms, "expected_occupancy": opt_occ, "current_price": cur_p,
